@@ -363,8 +363,20 @@ class FailingVcfAnnotator(VcfAnnotator):
         return super().on_vrs_object(vcf_coords, vrs_allele, **kwargs)
 
 
+@pytest.mark.parametrize(
+    ("message", "vrs_error"),
+    [
+        ("Unable to store allele", "Unable to store allele"),
+        # Characters with a special meaning in INFO values are percent-encoded
+        ("100%; a=b, c\td\r\ne", "100%25%3B a%3Db%2C c%09d%0D%0Ae"),
+    ],
+)
 def test_annotate_vcf_record_error(
-    rest_dataproxy: SeqRepoRESTDataProxy, vcr, tmp_path: Path
+    rest_dataproxy: SeqRepoRESTDataProxy,
+    vcr,
+    tmp_path: Path,
+    message: str,
+    vrs_error: str,
 ):
     """Test that a non-abort error in a child class hook only fails the current
     record, and annotation continues with the rest of the VCF
@@ -379,14 +391,14 @@ def test_annotate_vcf_record_error(
         vcf_annotator = FailingVcfAnnotator(
             rest_dataproxy,
             fail_on="1-100210778-AA-AA",
-            error=RuntimeError("Unable to store allele"),
+            error=RuntimeError(message),
         )
         vcf_annotator.annotate(input_vcf, output_vcf, output_pkl_path=output_vrs_pkl)
 
     with pysam.VariantFile(str(output_vcf)) as vcf:
         variants = list(vcf)
     assert len(variants) == 2
-    assert variants[0].info["VRS_Error"] == ("Unable to store allele",)
+    assert variants[0].info["VRS_Error"] == (vrs_error,)
     assert "VRS_Allele_IDs" not in variants[0].info
     assert "VRS_Error" not in variants[1].info
     assert len(variants[1].info["VRS_Allele_IDs"]) == 2
