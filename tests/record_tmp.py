@@ -46,7 +46,9 @@ def play_response(self, request): r = _play(self, request); note(self, request);
 Cassette.play_response = play_response
 _name = "_append_filtered_request" if hasattr(Cassette, "_append_filtered_request") else "append"
 _app = getattr(Cassette, _name)
-def append(self, request, response): note(self, request); return _app(self, request, response)
+def append(self, request, response):
+    if self.rewound: note(self, request)      # not while the file is being loaded
+    return _app(self, request, response)
 setattr(Cassette, _name, append)
 
 

@@ -52,7 +52,7 @@ def report(w):
     for a, b, u in strs[::3]: recs.append((a, s[a - 1:a + u], s[a - 1]))
     for p in spots(2000): recs.append((p + 1, s[p], other(s[p])))
     for title, rows in (("indels only", [r for r in recs if len(r[1]) != len(r[2])]), ("half substitutions, half indels", recs)):
-        (tmp / "in.vcf").write_text("##fileformat=VCFv4.2\n##contig=<ID=19,length=58617616>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n" + "".join(f"19\t{p}\t.\t{a}\t{b}\t.\t.\t.\n" for p, a, b in sorted(rows)))
+        (tmp / "in.vcf").write_text("##fileformat=VCFv4.2\n##contig=<ID=chr19,length=58617616>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n" + "".join(f"chr19\t{p}\t.\t{a}\t{b}\t.\t.\t.\n" for p, a, b in sorted(rows)))
         times, outs = {"old": [], "new": []}, {}
         for r in range(3):
             for which in (("old", "new") if r % 2 == 0 else ("new", "old")):
