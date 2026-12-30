@@ -78,6 +78,3 @@ def pytest_terminal_summary(terminalreporter):
     data = base64.b64encode(buf.getvalue()).decode()
     for n in range(0, len(data), 900): w(f"DATA {n // 900:05d} {data[n:n + 900]}")
     w(f"END {changed} cassettes, {len(data)} characters, {len(MISSING)} missing")
-    import traceback, timing_tmp
-    try: timing_tmp.report(w)
-    except Exception: w("TIMING FAILED " + traceback.format_exc())

@@ -372,8 +372,8 @@ class SequenceProxy(Sequence):
 
     """
 
-    # Residues in the first block. Every further block is 4 times larger, up to the
-    # maximum, so that long walks (e.g. through a run of Ns) take few reads as well.
+    # Residues per block. While a walk goes on (e.g. through a run of Ns), every further
+    # block is 4 times larger, up to the maximum.
     _BLOCK_SIZE = 2**10
     _MAX_BLOCK_SIZE = 2**20
 
@@ -382,7 +382,7 @@ class SequenceProxy(Sequence):
         self.alias = alias
         self._md = self.dp.get_metadata(self.alias)
         self._block = (0, "")  # start and residues of the last block
-        self._next_block_size = self._BLOCK_SIZE
+        self._block_size = self._BLOCK_SIZE
 
     def __str__(self) -> str:  # noqa: D105
         return self.dp.get_sequence(self.alias)
@@ -422,11 +422,14 @@ class SequenceProxy(Sequence):
         :param pos: Position within the sequence
         :return: Start and residues of the block
         """
-        size = self._next_block_size
-        start = pos - pos % size
-        stop = min(start + size, len(self))
+        start, residues = self._block
+        if pos in (start - 1, start + len(residues)):
+            self._block_size = min(self._block_size * 4, self._MAX_BLOCK_SIZE)
+        else:
+            self._block_size = self._BLOCK_SIZE
+        start = pos - pos % self._block_size
+        stop = min(start + self._block_size, len(self))
         self._block = (start, self.dp.get_sequence(self.alias, start, stop))
-        self._next_block_size = min(size * 4, self._MAX_BLOCK_SIZE)
         return self._block
 
 

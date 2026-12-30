@@ -315,15 +315,21 @@ class _InMemoryDataProxy(_DataProxy):
 
 
 def test_sequence_proxy_reads_residues_in_blocks() -> None:
-    dp = _InMemoryDataProxy("ACGTTGCA" * 2000)
+    dp = _InMemoryDataProxy("ACGTTGCA" * 10_000)
     ref_seq = SequenceProxy(dp, BOUNDS_REFGET_ID)
 
-    # Walk to the left end and then to the right end, as normalization can
+    # Walk to the left end and then to the right, as normalization can
     left = [ref_seq[i] for i in range(7999, -1, -1)]
     right = [ref_seq[i] for i in range(8000, 16000)]
 
-    assert "".join(reversed(left)) + "".join(right) == dp.sequence
-    assert dp.reads == [(7168, 8192), (4096, 8192), (0, 16000)]
+    assert "".join(reversed(left)) + "".join(right) == dp.sequence[:16000]
+    assert dp.reads == [(7168, 8192), (4096, 8192), (0, 16384)]
+    dp.reads.clear()
+
+    # Blocks elsewhere start small again, and end with the sequence
+    assert ref_seq[70_001] == "C"
+    assert ref_seq[79_999] == "A"
+    assert dp.reads == [(69632, 70656), (79872, 80000)]
 
 
 def test_sequence_proxy_slices() -> None:
