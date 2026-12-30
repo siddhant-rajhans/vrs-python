@@ -16,12 +16,15 @@ from vcr.serializers import yamlserializer
 HERE = Path(__file__).parent
 FILE = HERE / "new_blocks.json"
 BLOCKS = json.loads(FILE.read_text()) if FILE.exists() else {}
-KNOWN, USED, MISSING = {}, {}, {}
+KNOWN, USED, MISSING, META = {}, {}, {}, {}
 SPAN = re.compile(r"/sequence/([^?]+)\?start=(\d+)&end=(\d+)$")
 
 for f in sorted(HERE.rglob("cassettes/*.yaml")):
     for i in yamlserializer.deserialize(f.read_text()).get("interactions", []):
         m = SPAN.search(unquote(i["request"]["uri"]))
+        if "/metadata/" in i["request"]["uri"]:
+            path, body = unquote(i["request"]["uri"]).split("localhost:5000")[-1], i["response"]["body"]["string"]
+            assert META.setdefault(path, body) == body, path      # the same answer in every cassette
         if m:
             KNOWN.setdefault(m[1], {}).update(zip(range(int(m[2]), int(m[3])), i["response"]["body"]["string"]))
 
@@ -29,7 +32,8 @@ for f in sorted(HERE.rglob("cassettes/*.yaml")):
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = unquote(self.path); m = SPAN.search(path); status = 200
-        if not m:
+        if path in META: body = META[path]
+        elif not m:
             MISSING[path] = "NOT A SEQUENCE"; status, body = 404, "unknown"
         else:
             key = f"{m[1]}?start={m[2]}&end={m[3]}"
@@ -59,7 +63,7 @@ def pytest_sessionstart(session):
 
 
 @pytest.fixture(autouse=True)
-def _empty_caches():
+def empty_caches():
     """Every cassette holds all that its test needs, also when the test runs alone"""
     from ga4gh.vrs import dataproxy as d
     d._SeqRepoDataProxyBase.get_metadata.cache_clear(); d._SeqRepoDataProxyBase.get_sequence.cache_clear(); d._DataProxy.translate_sequence_identifier.cache_clear()
