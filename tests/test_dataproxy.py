@@ -3,9 +3,10 @@ import re
 
 import pytest
 
-from ga4gh.vrs import models
+from ga4gh.vrs import models, normalize
 from ga4gh.vrs.dataproxy import (
     DataProxyValidationError,
+    SequenceProxy,
     _DataProxy,
     _SeqRepoDataProxyBase,
     create_dataproxy,
@@ -291,3 +292,90 @@ def test_validate_location_bounds_sequence_name(case: dict) -> None:
         DataProxyValidationError, match=f"^{re.escape(expected_prefix)}"
     ):
         dp.validate_location_bounds(case["sequence_id"], 0, BOUNDS_SEQ_LEN + 1)
+
+
+class _InMemoryDataProxy(_DataProxy):
+    """Dataproxy serving one sequence under any identifier, and noting what is read"""
+
+    def __init__(self, sequence: str) -> None:
+        self.sequence = sequence
+        self.reads: list[tuple[int | None, int | None]] = []
+
+    def get_sequence(
+        self,
+        identifier: str,  # noqa: ARG002
+        start: int | None = None,
+        end: int | None = None,
+    ) -> str:
+        self.reads.append((start, end))
+        return self.sequence[start:end]
+
+    def get_metadata(self, identifier: str) -> dict:
+        return {"length": len(self.sequence), "aliases": [identifier]}
+
+
+def test_sequence_proxy_reads_residues_in_blocks() -> None:
+    dp = _InMemoryDataProxy("ACGTTGCA" * 10_000)
+    ref_seq = SequenceProxy(dp, BOUNDS_REFGET_ID)
+
+    # Walk to the left end and then to the right, as normalization can
+    left = [ref_seq[i] for i in range(7999, -1, -1)]
+    right = [ref_seq[i] for i in range(8000, 16000)]
+
+    assert "".join(reversed(left)) + "".join(right) == dp.sequence[:16000]
+    assert dp.reads == [(7168, 8192), (4096, 8192), (0, 16384)]
+    dp.reads.clear()
+
+    # Blocks elsewhere start small again, and end with the sequence
+    assert ref_seq[70_001] == "C"
+    assert ref_seq[79_999] == "A"
+    assert dp.reads == [(69632, 70656), (79872, 80000)]
+
+
+def test_sequence_proxy_slices() -> None:
+    dp = _InMemoryDataProxy("ACGTTGCA" * 2000)
+    ref_seq = SequenceProxy(dp, BOUNDS_REFGET_ID)
+    assert ref_seq[1024] == "A"
+    dp.reads.clear()
+
+    # Within the block of the residue above
+    assert ref_seq[1024:2048] == dp.sequence[1024:2048]
+    assert ref_seq[1500:1500] == ""
+    assert dp.reads == []
+
+    # Anything else is read as it is
+    assert ref_seq[1023:1025] == "AA"
+    assert ref_seq[2040:2050] == dp.sequence[2040:2050]
+    assert ref_seq[:3] == "ACG"
+    assert ref_seq[15998:] == "CA"
+    assert ref_seq[16000] == ""
+    assert dp.reads == [
+        (1023, 1025),
+        (2040, 2050),
+        (None, 3),
+        (15998, None),
+        (16000, 16001),
+    ]
+
+
+def test_normalize_reads_little_in_long_repeats() -> None:
+    """The deleted bases can be shifted along the whole run of Ns. In #397 that run is
+    20 million Ns long.
+    """
+    dp = _InMemoryDataProxy("N" * 100_000 + "ACGT")
+    allele = models.Allele(
+        location=models.SequenceLocation(
+            sequenceReference=models.SequenceReference(
+                refgetAccession=BOUNDS_REFGET_ID.removeprefix("ga4gh:")
+            ),
+            start=7210,
+            end=7214,
+        ),
+        state=models.LiteralSequenceExpression(sequence=""),
+    )
+
+    normalized = normalize(allele, dp)
+
+    assert (normalized.location.start, normalized.location.end) == (0, 100_000)
+    assert normalized.state.length == 99_996
+    assert len(dp.reads) < 10

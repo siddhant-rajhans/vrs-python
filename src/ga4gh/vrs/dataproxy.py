@@ -367,12 +367,22 @@ class SequenceProxy(Sequence):
     random access slicing and reversing, to a biological sequence that
     is stored elsewhere.
 
+    Single residues are read in blocks: normalization walks along the sequence one
+    residue at a time, and each read from the data proxy can be a request to a server.
+
     """
+
+    # Residues per block. While a walk goes on (e.g. through a run of Ns), every further
+    # block is 4 times larger, up to the maximum.
+    _BLOCK_SIZE = 2**10
+    _MAX_BLOCK_SIZE = 2**20
 
     def __init__(self, dp: _DataProxy, alias: str) -> None:  # noqa: D107
         self.dp = dp
         self.alias = alias
         self._md = self.dp.get_metadata(self.alias)
+        self._block = (0, "")  # start and residues of the last block
+        self._block_size = self._BLOCK_SIZE
 
     def __str__(self) -> str:  # noqa: D105
         return self.dp.get_sequence(self.alias)
@@ -386,13 +396,41 @@ class SequenceProxy(Sequence):
 
     def __getitem__(self, key) -> str:  # noqa: ANN001
         """Return sequence for key (slice), fetching if necessary"""
+        start, residues = self._block
         if isinstance(key, int):
+            if not start <= key < start + len(residues) and 0 <= key < len(self):
+                start, residues = self._read_block(key)
             key = slice(key, key + 1)
         if key.step is not None:
             msg = "Only contiguous sequence slices are supported"
             raise ValueError(msg)
 
+        if (
+            key.start is not None
+            and key.stop is not None
+            and start <= key.start <= key.stop <= start + len(residues)
+        ):
+            return residues[key.start - start : key.stop - start]
         return self.dp.get_sequence(self.alias, key.start, key.stop)
+
+    def _read_block(self, pos: int) -> tuple[int, str]:
+        """Read the block of residues around a position.
+
+        Blocks are aligned, so that the data proxy can answer nearby reads from its
+        cache.
+
+        :param pos: Position within the sequence
+        :return: Start and residues of the block
+        """
+        start, residues = self._block
+        if pos in (start - 1, start + len(residues)):
+            self._block_size = min(self._block_size * 4, self._MAX_BLOCK_SIZE)
+        else:
+            self._block_size = self._BLOCK_SIZE
+        start = pos - pos % self._block_size
+        stop = min(start + self._block_size, len(self))
+        self._block = (start, self.dp.get_sequence(self.alias, start, stop))
+        return self._block
 
 
 def _isoformat(o: datetime.datetime) -> str:
