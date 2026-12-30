@@ -10,6 +10,7 @@ import pytest
 from biocommons.seqrepo import SeqRepo
 from hgvs_cache_json import json_to_pickle
 from hgvs_cache_provider import _wrap_cached_method
+from record_tmp import *  # noqa: F403
 
 from ga4gh.vrs.dataproxy import SeqRepoDataProxy, SeqRepoRESTDataProxy
 
